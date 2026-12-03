@@ -1,0 +1,19 @@
+[package]
+name = "cauthd"
+description = "Daemon de autenticación de CosmicOS: PIN, biometría y tokens de aprobación"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+cosmic-authtoken = { path = "../../libs/cosmic-authtoken" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+argon2 = "0.5"
+rand_core = { version = "0.6", features = ["getrandom"] }
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
