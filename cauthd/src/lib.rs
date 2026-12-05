@@ -21,9 +21,14 @@
 //! con contador monotónico lo resuelve del todo, y en QEMU no existe.
 
 mod auth;
+pub mod client;
 mod error;
+pub mod keys;
 mod pin;
+pub mod server;
 mod state;
+pub mod tty;
+pub mod wire;
 
 pub use auth::{
     lock_delay, Authenticator, Biometric, Credential, NoBiometric, Offer, Request,

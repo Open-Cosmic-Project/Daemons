@@ -124,6 +124,9 @@ impl<B: Biometric> Authenticator<B> {
     pub fn offer(&self, req: &Request, now: u64) -> Result<Offer, AuthError> {
         self.check_user(req)?;
         let st = self.store.load()?;
+        if st.pin_hash.is_none() {
+            return Err(AuthError::NoPin); // el PIN es la base: sin PIN no se ofrece nada
+        }
         let method = if self.bio_allowed(&st, req) { Method::Biometric } else { Method::Pin };
         let until = st.last_failure.saturating_add(lock_delay(st.pin_failures));
         Ok(Offer { method, pin_locked_for: until.saturating_sub(now) })
@@ -185,6 +188,9 @@ impl<B: Biometric> Authenticator<B> {
 
     fn check_bio_counted(&mut self, req: &Request) -> Result<(), AuthError> {
         let mut st = self.store.load()?;
+        if st.pin_hash.is_none() {
+            return Err(AuthError::NoPin); // la biometría no sustituye al PIN: sin PIN no hay nada
+        }
         if !self.bio_allowed(&st, req) {
             return Err(AuthError::BiometricNotAllowed);
         }

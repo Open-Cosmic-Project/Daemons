@@ -1,0 +1,23 @@
+[package]
+name = "cprivd"
+description = "Broker de elevación de privilegios de CosmicOS (sudo sin setuid)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+cauthd = { path = "../cauthd" }
+env_logger = { workspace = true }
+sudo-conf = { path = "../../libs/sudo-conf" }
+cosmic-authtoken = { path = "../../libs/cosmic-authtoken" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+nix = { workspace = true }
+rand_core = { version = "0.6", features = ["getrandom"] }
+libc = "0.2"
+log = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

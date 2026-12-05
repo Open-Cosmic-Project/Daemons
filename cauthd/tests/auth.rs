@@ -240,6 +240,9 @@ fn no_pin_set() {
     let d = tmp();
     let mut a = Authenticator::new(uid(), store(d.path()), Signer::generate(), Mock::ok(), fast());
     assert_eq!(a.submit(&req(), Credential::Pin(PIN), NOW).unwrap_err(), AuthError::NoPin);
+    assert_eq!(a.submit(&req(), Credential::Biometric, NOW).unwrap_err(), AuthError::NoPin, "la biometría no sustituye al PIN");
+    assert_eq!(a.biometric_mut().calls, 0, "ni se consulta el sensor");
+    assert_eq!(a.offer(&req(), NOW).unwrap_err(), AuthError::NoPin, "sin PIN no se ofrece ni biometría");
     assert!(!a.has_pin().unwrap());
     a.set_initial_pin(PIN).unwrap();
     assert!(a.has_pin().unwrap());
