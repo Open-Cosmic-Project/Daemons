@@ -224,15 +224,19 @@ fn lockout_escalates_and_success_resets() {
 }
 
 #[test]
-fn clock_going_backwards_only_extends_the_lock() {
+fn clock_going_backwards_waits_the_streak_delay_never_less_never_more() {
     let d = tmp();
     let mut a = auth_in(d.path(), Mock::ok());
     let r = req();
     for _ in 0..5 {
         let _ = a.submit(&r, Credential::Pin("000000"), NOW);
     }
+    // con el reloj atrasado la espera es la de la racha (30 s tras 5 fallos): nunca
+    // menos (atrasar el reloj no regala intentos) y nunca más (no hay bloqueos de décadas)
     let e = a.submit(&r, Credential::Pin(PIN), NOW - 1000).unwrap_err();
-    assert_eq!(e, AuthError::Locked { retry_after: 1030 });
+    assert_eq!(e, AuthError::Locked { retry_after: lock_delay(5) });
+    let e = a.submit(&r, Credential::Pin(PIN), 0).unwrap_err();
+    assert_eq!(e, AuthError::Locked { retry_after: lock_delay(5) });
 }
 
 #[test]
@@ -461,4 +465,25 @@ fn no_biometric_backend_is_pin_only() {
     a.set_initial_pin(PIN).unwrap();
     assert_eq!(a.offer(&req(), NOW).unwrap().method, Method::Pin);
     assert_eq!(a.submit(&req(), Credential::Biometric, NOW).unwrap_err(), AuthError::BiometricNotAllowed);
+}
+
+
+#[test]
+fn a_clock_that_goes_backwards_never_locks_for_more_than_the_streak_delay() {
+    // fallos guardados con fecha real y un arranque con el reloj en 1970 (sin RTC)
+    let d = tmp();
+    let mut a = auth_in(d.path(), Mock::ok());
+    let real_now = 1_800_000_000u64;
+    for _ in 0..6 {
+        let _ = a.submit(&req(), Credential::Pin("000000"), real_now);
+    }
+    let max = lock_delay(6);
+    match a.submit(&req(), Credential::Pin(PIN), 0) {
+        Err(AuthError::Locked { retry_after }) => assert!(retry_after > 0 && retry_after <= max, "{retry_after}"),
+        other => panic!("{other:?}"),
+    }
+    let o = a.offer(&req(), 0).unwrap();
+    assert!(o.pin_locked_for > 0 && o.pin_locked_for <= max, "{}", o.pin_locked_for);
+    // y cuando el reloj llega a una hora real posterior, el bloqueo expira de verdad
+    assert_eq!(a.offer(&req(), real_now + max + 1).unwrap().pin_locked_for, 0);
 }

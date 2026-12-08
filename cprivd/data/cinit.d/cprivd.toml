@@ -1,0 +1,10 @@
+name = "cprivd"
+description = "Elevación de privilegios (sudo sin setuid)"
+# QUITAR "--dev" cuando exista la política SELinux (cprivd_t y dominios de perfil).
+exec = ["/usr/bin/cprivd", "--dev"]
+after = ["cauthd"]
+restart = "always"
+ready_socket = "/run/cprivd.sock"
+
+[env]
+RUST_LOG = "info"

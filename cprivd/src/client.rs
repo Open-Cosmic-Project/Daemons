@@ -27,6 +27,8 @@ pub enum ClientError {
     Proto(String),
     /// El servicio no es quien debe.
     WrongServer(String),
+    /// No hay nadie escuchando en el socket (cprivd no está en marcha).
+    Unavailable(String),
     /// Denegado, con el texto público del servidor.
     Denied(String),
     /// La persona no quiso o no pudo continuar (PIN bloqueado, sin terminal…).
@@ -39,6 +41,7 @@ impl fmt::Display for ClientError {
             ClientError::Io(e) => write!(f, "E/S: {e}"),
             ClientError::Proto(m) => write!(f, "protocolo: {m}"),
             ClientError::WrongServer(m) => write!(f, "servicio no confiable: {m}"),
+            ClientError::Unavailable(m) => f.write_str(m),
             ClientError::Denied(m) => f.write_str(m),
             ClientError::Aborted(m) => f.write_str(m),
         }
@@ -96,12 +99,15 @@ pub fn converse<S: Read + Write, P: Prompter>(
         match recv(s)? {
             ServerMsg::Challenge { challenge: id, method, pin_locked_for, exe, args, profile, require_pin } => {
                 challenge = Some(id);
-                let mut line = format!("sudo: se ejecutará como root: {exe}");
-                for a in &args {
-                    line.push(' ');
-                    line.push_str(a);
+                // Los argumentos que aprobaría el servidor deben ser los que se enviaron.
+                if args.as_slice() != &argv[1..] {
+                    let _ = send(s, &ClientMsg::Cancel { challenge: id });
+                    return Err(ClientError::Proto("el servidor cambió los argumentos".into()));
                 }
-                p.info(&format!("{line}  [perfil {profile}]"));
+                p.info(&format!(
+                    "sudo: se ejecutará como root: {}  [archivo real: {exe} · perfil {profile}]",
+                    argv.join(" ")
+                ));
                 if require_pin {
                     p.info("sudo: esta operación exige el PIN.");
                 }
@@ -143,7 +149,7 @@ fn answer<S: Read + Write, P: Prompter>(
                 let _ = send(s, &ClientMsg::Cancel { challenge: id });
                 return Err(ClientError::Aborted(format!("PIN bloqueado; intenta de nuevo en {pin_locked_for} s")));
             }
-            let pin = p.pin("PIN: ").map_err(|e| ClientError::Aborted(format!("no se pudo leer el PIN: {e}")))?;
+            let pin = p.pin("[sudo] PIN: ").map_err(|e| ClientError::Aborted(format!("no se pudo leer el PIN: {e}")))?;
             send(s, &ClientMsg::Pin { challenge: id, pin: Secret::new(pin) })
         }
         other => Err(ClientError::Proto(format!("método desconocido: {other}"))),
@@ -159,7 +165,12 @@ pub fn connect_and_run<P: Prompter>(
     fds: [RawFd; 3],
     p: &mut P,
 ) -> Result<i32, ClientError> {
-    let mut stream = UnixStream::connect(socket)?;
+    let mut stream = UnixStream::connect(socket).map_err(|e| {
+        ClientError::Unavailable(format!(
+            "cprivd no responde en {} ({e}); ¿está en marcha?",
+            socket.display()
+        ))
+    })?;
     let cred = getsockopt(&stream, PeerCredentials).map_err(|e| ClientError::Io(e.into()))?;
     if cred.uid() != expected_server_uid {
         return Err(ClientError::WrongServer(format!(

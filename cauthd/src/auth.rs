@@ -21,6 +21,15 @@ pub fn lock_delay(failures: u32) -> u64 {
     (30u64 << doublings).min(3600)
 }
 
+/// Segundos que faltan para poder volver a probar el PIN. Nunca más que el
+/// retraso que corresponde a la racha de fallos: si el reloj retrocede (un
+/// dispositivo sin RTC arranca en 1970, antes de tener la hora) no se queda
+/// bloqueado décadas. Adelantar el reloj sigue siendo el límite conocido.
+fn remaining_lock(st: &State, now: u64) -> u64 {
+    let delay = lock_delay(st.pin_failures);
+    st.last_failure.saturating_add(delay).saturating_sub(now).min(delay)
+}
+
 /// Lo que `cprivd` pide aprobar. `request_hash` lo calcula `cprivd`
 /// (`cosmic_authtoken::request_hash`), y `require_pin` y
 /// `biometric_max_failures` salen de su `sudo.conf`.
@@ -128,8 +137,7 @@ impl<B: Biometric> Authenticator<B> {
             return Err(AuthError::NoPin); // el PIN es la base: sin PIN no se ofrece nada
         }
         let method = if self.bio_allowed(&st, req) { Method::Biometric } else { Method::Pin };
-        let until = st.last_failure.saturating_add(lock_delay(st.pin_failures));
-        Ok(Offer { method, pin_locked_for: until.saturating_sub(now) })
+        Ok(Offer { method, pin_locked_for: remaining_lock(&st, now) })
     }
 
     pub fn submit(
@@ -165,9 +173,9 @@ impl<B: Biometric> Authenticator<B> {
     fn check_pin_counted(&mut self, pin: &str, now: u64) -> Result<(), AuthError> {
         let mut st = self.store.load()?;
         let hash = st.pin_hash.clone().ok_or(AuthError::NoPin)?;
-        let until = st.last_failure.saturating_add(lock_delay(st.pin_failures));
-        if now < until {
-            return Err(AuthError::Locked { retry_after: until - now });
+        let wait = remaining_lock(&st, now);
+        if wait > 0 {
+            return Err(AuthError::Locked { retry_after: wait });
         }
         st.pin_failures = st.pin_failures.saturating_add(1);
         st.last_failure = now;

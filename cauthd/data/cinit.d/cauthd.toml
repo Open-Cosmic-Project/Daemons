@@ -1,0 +1,8 @@
+name = "cauthd"
+description = "Autenticación: PIN y biometría; firma los tokens de cprivd"
+exec = ["/usr/bin/cauthd"]
+restart = "always"
+ready_socket = "/run/cauthd.sock"
+
+[env]
+RUST_LOG = "info"

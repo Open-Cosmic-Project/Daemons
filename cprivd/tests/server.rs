@@ -492,3 +492,57 @@ fn the_pin_is_read_without_echo_and_the_terminal_is_restored() {
     let t = tempfile::NamedTempFile::new().unwrap();
     assert!(TtyPrompter::at(t.path()).pin("PIN: ").is_err());
 }
+
+#[test]
+fn a_missing_daemon_gives_a_clear_message() {
+    let mut p = Pins::new(&[PIN]);
+    let null = std::fs::File::open("/dev/null").unwrap();
+    let fd = null.as_raw_fd();
+    let r = connect_and_run(Path::new("/no/hay/cprivd.sock"), 0, &s(&["id"]), None, [fd, fd, fd], &mut p);
+    match r {
+        Err(ClientError::Unavailable(m)) => {
+            assert!(m.contains("cprivd no responde") && m.contains("/no/hay/cprivd.sock"), "{m}")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(p.pins.len() == 1, "no se pidió el PIN");
+}
+
+#[test]
+fn the_challenge_shows_what_was_typed_and_the_real_file() {
+    need_root!();
+    let fx = admin();
+    let exe = format!("{}/hola", fx.dir.display());
+    let mut p = Pins::new(&[PIN]);
+    let (r, _, _) = run_client(&fx, &["hola", "mundo"], &mut p, "");
+    assert_eq!(r.unwrap(), 3);
+    assert!(
+        p.said.iter().any(|m| m.contains("root: hola mundo") && m.contains(&format!("archivo real: {exe}"))),
+        "{:?}",
+        p.said
+    );
+}
+
+#[test]
+fn the_client_aborts_if_the_server_changes_the_arguments() {
+    let (mut a, mut b) = UnixStream::pair().unwrap();
+    let h = std::thread::spawn(move || {
+        let _ = read_frame(&mut b); // el Run del cliente
+        let c = ServerMsg::Challenge {
+            challenge: 9,
+            method: "pin".into(),
+            pin_locked_for: 0,
+            exe: "/usr/bin/id".into(),
+            args: vec!["-u".into(), "--otra-cosa".into()],
+            profile: "admin".into(),
+            require_pin: false,
+        };
+        write_frame(&mut b, &c.to_bytes()).unwrap();
+        read_frame(&mut b).ok() // el Cancel
+    });
+    let mut p = Pins::new(&[PIN]);
+    let r = converse(&mut a, &s(&["id", "-u"]), None, &mut p);
+    assert!(matches!(r, Err(ClientError::Proto(m)) if m.contains("cambió los argumentos")));
+    assert_eq!(p.pins.len(), 1, "no se pidió el PIN");
+    assert!(h.join().unwrap().is_some(), "se envió Cancel");
+}
